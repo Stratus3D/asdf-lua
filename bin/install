@@ -139,12 +139,12 @@ get_target() {
   # If on OSX (Darwin) then the target is macosx
   if [ "$os" = "Darwin" ]; then
     echo "macosx"
-  # Readline is required for 5.1 - 5.3, optional for 5.4, and dynamically included for 5.5
-  elif [ "${ASDF_LUA_LINUX_READLINE-}" == "1" ] && version_5_4_x "$version"; then
-    echo "linux-readline"
   elif [ "${lua_type}" = "LuaJIT" ]; then
     # LuaJIT doesn't use targets like regular Lua
     echo ""
+  # Readline is required for 5.1 - 5.3, optional for 5.4, and dynamically included for 5.5
+  elif [ "${ASDF_LUA_LINUX_READLINE-}" == "1" ] && version_5_4_x "$version"; then
+    echo "linux-readline"
   elif [ "$os" = "Linux" ]; then
     echo "linux"
   else
