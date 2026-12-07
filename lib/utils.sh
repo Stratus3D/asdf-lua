@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 
-download_source() {
+download_source() (
   local install_type="$1"
   local version="$2"
   local download_path="$3"
   local download_url
+  local temporary_archive
 
-  install_type="$1"
-  version="$2"
-  download_path="$3"
-  download_url="$(get_download_url "$install_type" "$version")"
+  download_url="$(get_download_url "$install_type" "$version")" || return
+  temporary_archive="$(mktemp "${download_path}.XXXXXX")" || return
+  trap 'rm -f "$temporary_archive"' EXIT
 
-  curl -Lo "$download_path" -C - "$download_url"
-}
+  curl -fsSL --output "$temporary_archive" "$download_url" &&
+    mv -f "$temporary_archive" "$download_path"
+)
 
 get_download_url() {
   local install_type="$1"
@@ -24,10 +25,35 @@ get_download_url() {
   if [ "${lua_type}" = "Lua" ]; then
     echo "https://www.lua.org/ftp/lua-${version}.tar.gz"
   elif [ "${lua_type}" = "LuaJIT" ]; then
-    local lua_version
-    lua_version="$(get_lua_version "$version")"
-    echo "https://github.com/LuaJIT/LuaJIT/archive/refs/tags/v${lua_version}.tar.gz"
+    local archive_ref
+    archive_ref="$(get_luajit_archive_ref "$(get_lua_version "$version")")" || return
+    echo "https://github.com/LuaJIT/LuaJIT/archive/${archive_ref}.tar.gz"
   fi
+}
+
+get_luajit_archive_ref() {
+  local snapshot_pattern='^2\.1\.0-[0-9]{4}-[0-9]{2}-[0-9]{2}(-([0-9a-f]{40}))?$'
+  if [[ "$1" =~ $snapshot_pattern ]]; then
+    if [ -n "${BASH_REMATCH[2]}" ]; then
+      echo "${BASH_REMATCH[2]}"
+    else
+      resolve_luajit_snapshot "$1"
+    fi
+    return $?
+  fi
+
+  # commit hashes corresponding to deleted tags, collected from forks
+  case "$1" in
+    2.0.1) echo "92699e9ea9371173eb0d9f5fefa703878059009c" ;;
+    2.0.2) echo "21af151af28d4b3524684b106bd19b02484f67f1" ;;
+    2.0.3) echo "880ca300e8fb7b432b9d25ed377db2102e4cb63d" ;;
+    2.0.4) echo "69e5342eb893815b18a1ec84ba74b0e0d1cc9beb" ;;
+    2.0.5) echo "0bf80b07b0672ce874feedcc777afe1b791ccb5a" ;;
+    2.1.0-beta1) echo "fb77f7dee7fff698736b48392a6057c60d0d7c2b" ;;
+    2.1.0-beta2) echo "3e4a196777450f7db11067e93a17655ba3ee0d53" ;;
+    2.1.0-beta3) echo "8271c643c21d1b2f344e339f559f2de6f3663191" ;;
+    *) echo "refs/tags/v$1" ;;
+  esac
 }
 
 get_lua_type() {
