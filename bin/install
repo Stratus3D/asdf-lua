@@ -41,7 +41,9 @@ install_lua() {
     tar zxvf "$download_path"
     download_dir="$(dirname "$download_path")"
 
-    cd "$(untar_path "$install_type" "$version" "$download_dir")" || exit 1
+    local extracted_path
+    extracted_path="$(untar_path "$install_type" "$version" "$download_dir")" || exit 1
+    cd "$extracted_path" || exit 1
 
     # Target is OS-specific
     target="$(get_target "$version")"
@@ -53,6 +55,12 @@ install_lua() {
     if [ "${lua_type}" = "LuaJIT" ]; then
       make || exit 1
       make install PREFIX="$install_path" || exit 1
+      # create luajit symlink if needed, as for the LuaJIT betas
+      local executable
+      executable="luajit-$(get_lua_version "$version")"
+      if [ ! -e "$install_path/bin/luajit" ] && [ -x "$install_path/bin/$executable" ]; then
+        ln -sf "$executable" "$install_path/bin/luajit"
+      fi
     elif version_5x_or_greater "$version"; then
       make "$target" || exit 1
       make test || exit 1
@@ -112,7 +120,9 @@ untar_path() {
       local dir_name="lua"
     fi
   elif [ "${lua_type}" = "LuaJIT" ]; then
-    local dir_name="LuaJIT-${lua_version}"
+    local archive_ref
+    archive_ref="$(get_luajit_archive_ref "$lua_version")" || return
+    local dir_name="LuaJIT-${archive_ref##*/}"
   fi
 
   echo "$tmp_download_dir/$dir_name"
@@ -129,12 +139,12 @@ get_target() {
   # If on OSX (Darwin) then the target is macosx
   if [ "$os" = "Darwin" ]; then
     echo "macosx"
-  # Readline is required for 5.1 - 5.3, optional for 5.4, and dynamically included for 5.5
-  elif [ "${ASDF_LUA_LINUX_READLINE-}" == "1" ] && version_5_4_x "$version"; then
-    echo "linux-readline"
   elif [ "${lua_type}" = "LuaJIT" ]; then
     # LuaJIT doesn't use targets like regular Lua
     echo ""
+  # Readline is required for 5.1 - 5.3, optional for 5.4, and dynamically included for 5.5
+  elif [ "${ASDF_LUA_LINUX_READLINE-}" == "1" ] && version_5_4_x "$version"; then
+    echo "linux-readline"
   elif [ "$os" = "Linux" ]; then
     echo "linux"
   else
