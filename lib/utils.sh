@@ -56,6 +56,99 @@ get_luajit_archive_ref() {
   esac
 }
 
+list_luajit_snapshots() {
+  # list the first `count` merges
+  local count="10"
+  local history
+
+  history="$(luajit_merge_history)" || return
+  # Select distinct dates and list them oldest first for asdf.
+  awk -v limit="$count" '
+    NF {
+      sub(/-[^-]+$/, "")
+      if (!seen[$0]++) versions[++n] = $0
+      if (n == limit) exit
+    }
+    END { while (n) print versions[n--] }
+  ' <<<"$history"
+}
+
+luajit_cache_file() {
+  printf '%s\n' "${XDG_CACHE_HOME:-$HOME/.cache}/asdf-lua/luajit-v2.1-merges"
+}
+
+find_luajit_snapshot() {
+  # The cache is newest first, so the last match is the first merge of the day.
+  awk -v prefix="LuaJIT-$1-" '
+    index($0, prefix) == 1 { commit = substr($0, length(prefix) + 1) }
+    END { if (commit) print commit }
+  '
+}
+
+resolve_luajit_snapshot() {
+  local version="$1"
+  local cache_file history commit=""
+
+  cache_file="$(luajit_cache_file)"
+  if [ -r "$cache_file" ]; then
+    commit="$(find_luajit_snapshot "$version" <"$cache_file")" || return
+  fi
+  if [ -z "$commit" ]; then
+    history="$(luajit_merge_history)" || return
+    commit="$(find_luajit_snapshot "$version" <<<"$history")" || return
+  fi
+  if [ -z "$commit" ]; then
+    printf 'No first-parent LuaJIT merge found for %s.\n' "${version#2.1.0-}" >&2
+    return 1
+  fi
+  printf '%s\n' "$commit"
+}
+
+luajit_merge_history() {
+  local upstream="https://github.com/LuaJIT/LuaJIT.git"
+  local cache_file cached_tip="" cached_history="" remote_ref
+
+  cache_file="$(luajit_cache_file)"
+  if [ -r "$cache_file" ]; then
+    { IFS= read -r cached_tip && cached_history="$(cat)"; } <"$cache_file" || cached_tip=""
+  fi
+
+  if remote_ref="$(GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code "$upstream" refs/heads/v2.1)"; then
+    if [ "${remote_ref%%$'\t'*}" = "$cached_tip" ]; then
+      printf '%s\n' "$cached_history"
+      return
+    fi
+    if refresh_luajit_merge_history "$upstream" "$cache_file"; then
+      return
+    fi
+  fi
+  if [ -z "$cached_history" ]; then
+    return 1
+  fi
+  echo "Could not refresh LuaJIT merge history. Using cached snapshots." >&2
+  printf '%s\n' "$cached_history"
+}
+
+refresh_luajit_merge_history() (
+  local upstream="$1" cache_file="$2"
+  local tip history workspace staged
+
+  workspace="$(mktemp -d "${TMPDIR:-/tmp}/asdf-luajit.XXXXXX")" || return
+  trap 'rm -rf -- "$workspace"' EXIT
+  GIT_TERMINAL_PROMPT=0 git clone --bare --quiet --filter=tree:0 --single-branch --branch v2.1 \
+    "$upstream" "$workspace/repo" || return
+  tip="$(git -C "$workspace/repo" rev-parse v2.1)" || return
+  history="$(TZ=UTC git -C "$workspace/repo" log "$tip" --first-parent --merges \
+    --date=format-local:%Y-%m-%d --format='LuaJIT-2.1.0-%cd-%H')" || return
+
+  if mkdir -p "${cache_file%/*}" && staged="$(mktemp "$cache_file.XXXXXX")"; then
+    if ! printf '%s\n' "$tip" "$history" >"$staged" || ! mv -f "$staged" "$cache_file"; then
+      rm -f -- "$staged"
+    fi
+  fi
+  printf '%s\n' "$history"
+)
+
 get_lua_type() {
   IFS='-' read -ra version_info <<<"$1"
   if [ "${version_info[0]}" = "LuaJIT" ]; then

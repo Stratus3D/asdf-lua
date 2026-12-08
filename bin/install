@@ -41,7 +41,9 @@ install_lua() {
     tar zxvf "$download_path"
     download_dir="$(dirname "$download_path")"
 
-    cd "$(untar_path "$install_type" "$version" "$download_dir")" || exit 1
+    local extracted_path
+    extracted_path="$(untar_path "$install_type" "$version" "$download_dir")" || exit 1
+    cd "$extracted_path" || exit 1
 
     # Target is OS-specific
     target="$(get_target "$version")"
@@ -119,7 +121,7 @@ untar_path() {
     fi
   elif [ "${lua_type}" = "LuaJIT" ]; then
     local archive_ref
-    archive_ref="$(get_luajit_archive_ref "$lua_version")"
+    archive_ref="$(get_luajit_archive_ref "$lua_version")" || return
     local dir_name="LuaJIT-${archive_ref##*/}"
   fi
 
